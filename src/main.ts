@@ -4,7 +4,8 @@ import './styles.css'
 
 type Step = 1 | 2 | 3 | 4
 type Modality = 'Creche' | 'Pré-escola'
-type Localidade = 'Urbana' | 'Rural'
+const localidades = ['Campo', 'Indígena', 'Quilombola', 'Bilíngue de Surdos', 'Urbana'] as const
+type Localidade = typeof localidades[number]
 type Periodo = 'Integral' | 'Parcial'
 type Municipality = { id: number; nome: string }
 
@@ -37,7 +38,6 @@ type SchoolRecord = {
   endereco: string
   inep: string
   localidade: Localidade
-  campo: 'Campo' | 'Não se aplica'
   matriculas: number
   especial: number
 }
@@ -279,10 +279,6 @@ function renderBaseStep(): string {
   `
 }
 
-function localidadeMarkup(localidade: Localidade): string {
-  return `<div class="classification-result"><span class="field-label">Classificação aplicada</span><strong>${localidade === 'Rural' ? 'Campo' : 'Não se aplica'}</strong><small>${localidade === 'Rural' ? 'Rural → Campo' : 'Urbana → Não se aplica'}</small></div>`
-}
-
 function renderRecord(record: SchoolRecord, unified = false): string {
   return `<article class="record-card">
     <div class="record-index">${unified ? 'UNIFICADA' : 'ESCOLA'} <strong>${record.modalidade}</strong></div>
@@ -309,7 +305,7 @@ function renderSchoolForm(unified = false): string {
         <label class="field field-wide"><span>Endereço ${registered ? '' : '*'}</span><input name="endereco" ${registered ? '' : 'required'} value="${escapeHtml(record?.endereco)}" placeholder="Rua, número, bairro" /></label>
       </div>
       <label class="field"><span>Modalidade de ensino *</span><select name="modalidade" required><option ${record?.modalidade === 'Creche' || !record ? 'selected' : ''}>Creche</option><option ${record?.modalidade === 'Pré-escola' ? 'selected' : ''}>Pré-escola</option></select></label>
-      <label class="field"><span>Localização *</span><select name="localidade" required><option ${record?.localidade !== 'Rural' ? 'selected' : ''}>Urbana</option><option ${record?.localidade === 'Rural' ? 'selected' : ''}>Rural</option></select></label>
+      <label class="field"><span>Localização *</span><select name="localidade" required>${localidades.map((item) => `<option ${(record?.localidade ?? 'Urbana') === item ? 'selected' : ''}>${item}</option>`).join('')}</select></label>
       <label class="field"><span>Período do aluno *</span><select name="periodo" required><option ${record?.periodo !== 'Parcial' ? 'selected' : ''}>Integral</option><option ${record?.periodo === 'Parcial' ? 'selected' : ''}>Parcial</option></select></label>
       <label class="field"><span>Quantidade de matrículas *</span><input name="matriculas" class="school-number-input" required type="number" min="0" step="1" value="${record?.matriculas ?? 0}" inputmode="numeric" /></label>
       <label class="field"><span>Atendimento de Educação Especial</span><input name="especial" class="school-number-input" type="number" min="0" step="1" value="${record?.especial ?? 0}" inputmode="numeric" /></label>
@@ -446,7 +442,8 @@ function readRecord(form: HTMLFormElement, existing?: SchoolRecord): SchoolRecor
   const formData = new FormData(form)
   const modalidade = String(formData.get('modalidade')) as Modality
   const periodo = String(formData.get('periodo')) as Periodo
-  const localidade = String(formData.get('localidade')) as Localidade
+  const localidadeValue = String(formData.get('localidade'))
+  const localidade: Localidade = (localidades as readonly string[]).includes(localidadeValue) ? localidadeValue as Localidade : 'Urbana'
   return {
     id: existing?.id ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`,
     modalidade,
@@ -457,7 +454,6 @@ function readRecord(form: HTMLFormElement, existing?: SchoolRecord): SchoolRecor
     endereco: String(formData.get('endereco') ?? '').trim(),
     inep: String(formData.get('inep') ?? '').trim(),
     localidade,
-    campo: localidade === 'Rural' ? 'Campo' : 'Não se aplica',
     matriculas: numberValue(formData.get('matriculas')),
     especial: numberValue(formData.get('especial')),
   }
@@ -571,8 +567,8 @@ async function sendPdfReport(): Promise<void> {
     ]
     if (y > 235) { doc.addPage(); y = addPdfHeader(doc, logo, 'Informações para cadastro', state.municipio) }
     else { doc.setFont('helvetica', 'bold'); doc.setTextColor(23, 75, 53); doc.text('Informações para cadastro', 14, y); y += 8 }
-    const recordHead = ['Modalidade de ensino', 'Período', 'Estabelecimento cadastrado no Censo?', 'Nome da Escola', 'CEP', 'Endereço', 'Código INEP', 'Campo / Não se aplica', 'Quantidade de Matrícula na instituição', 'Atendimento de Educação Especial']
-    const recordBody = allRecords.map((record) => [record.modalidade, record.periodo, record.cadastrado, record.escola, record.cadastrado === 'Sim' ? '—' : record.cep, record.cadastrado === 'Sim' ? '—' : record.endereco, record.inep, record.campo, record.matriculas, record.especial])
+    const recordHead = ['Modalidade de ensino', 'Período', 'Estabelecimento cadastrado no Censo?', 'Nome da Escola', 'CEP', 'Endereço', 'Código INEP', 'Localização', 'Quantidade de Matrícula na instituição', 'Atendimento de Educação Especial']
+    const recordBody = allRecords.map((record) => [record.modalidade, record.periodo, record.cadastrado, record.escola, record.cadastrado === 'Sim' ? '—' : record.cep, record.cadastrado === 'Sim' ? '—' : record.endereco, record.inep, record.localidade, record.matriculas, record.especial])
     if (recordBody.length) {
       pdfTable(doc, recordHead, recordBody, y, { styles: { fontSize: 6.4, cellPadding: 2.4 }, columnStyles: { 0: { cellWidth: 16 }, 1: { cellWidth: 14 }, 2: { cellWidth: 21 }, 3: { cellWidth: 24 }, 4: { cellWidth: 13 }, 5: { cellWidth: 25 }, 6: { cellWidth: 14 }, 7: { cellWidth: 17 }, 8: { cellWidth: 20 }, 9: { cellWidth: 18 } } })
     } else {
@@ -692,15 +688,6 @@ document.addEventListener('change', (event) => {
         input.required = !registered
       })
     }
-  }
-  if (target.name === 'localidade') {
-    const form = target.closest('form')
-    if (!form) return
-    const result = form.querySelector<HTMLElement>('.classification-result strong')
-    const detail = form.querySelector<HTMLElement>('.classification-result small')
-    const rural = target.value === 'Rural'
-    if (result) result.textContent = rural ? 'Campo' : 'Não se aplica'
-    if (detail) detail.textContent = rural ? 'Rural → Campo' : 'Urbana → Não se aplica'
   }
 })
 
