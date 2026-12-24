@@ -311,7 +311,7 @@ function renderSchoolForm(unified = false): string {
       <label class="field"><span>Quantidade de matrículas *</span><input name="matriculas" class="school-number-input" required type="number" min="0" step="1" value="${record?.matriculas ?? 0}" inputmode="numeric" /></label>
       <label class="field"><span>Atendimento de Educação Especial</span><input name="especial" class="school-number-input" type="number" min="0" step="1" value="${record?.especial ?? 0}" inputmode="numeric" /></label>
     </div>
-    <div class="notice notice-error form-limit" role="alert" data-limit-message ${blocked ? '' : 'hidden'}><span>!</span><div>${blocked ? escapeHtml(noMatriculasMessage()) : ''}</div></div>
+    <div class="notice notice-error form-limit" role="alert" data-limit-message ${blocked ? '' : 'hidden'}><span>!</span><div>${blocked ? escapeHtml(noMatriculasMessage) : ''}</div></div>
     <div class="form-actions"><button type="submit" class="button button-secondary" ${blocked ? 'disabled' : ''}>${record ? 'Salvar alterações' : unified ? 'Adicionar turma unificada' : 'Adicionar escola'}</button>${record ? '<button type="button" class="text-button" data-action="cancel-edit" data-unified="' + unified + '">Cancelar edição</button>' : ''}</div>
   </form>`
 }
@@ -332,11 +332,8 @@ function matriculasText(quantity: number): string {
   return `${numberFormat.format(quantity)} ${quantity === 1 ? 'matrícula' : 'matrículas'}`
 }
 
-function noMatriculasMessage(): string {
-  return sumRows(state.matriculas) === 0
-    ? 'Não há matrículas novas para cadastrar. A base comparativa não mostra aumento de 2025 para 2026.'
-    : 'Não há mais matrículas novas disponíveis. Todas já foram distribuídas nos registros adicionados.'
-}
+const noMatriculasMessage = 'Não há mais matrículas novas disponíveis. Todas já foram distribuídas nos registros adicionados.'
+const noIncreaseMessage = 'Não é possível continuar: não há aumento de matrículas de 2025 para 2026. O cadastro é somente para municípios com matrículas novas. Confira os números informados.'
 
 function excessMessage(): string {
   return `Os registros somam ${matriculasText(excessMatriculas())} a mais do que a ampliação informada. Edite ou remova registros, inclusive de turmas unificadas, ou corrija a base comparativa.`
@@ -344,7 +341,7 @@ function excessMessage(): string {
 
 // Retorna a mensagem de bloqueio, ou null se o registro cabe no saldo de matrículas novas.
 function limitError(record: SchoolRecord, existing?: SchoolRecord): string | null {
-  if (!existing && remainingMatriculas() === 0) return noMatriculasMessage()
+  if (!existing && remainingMatriculas() === 0) return noMatriculasMessage
   // Um registro existente sempre pode ser mantido ou reduzido, para permitir corrigir um excesso.
   if (existing && record.matriculas <= existing.matriculas) return null
   const available = Math.max(sumRows(state.matriculas) - allocatedMatriculas() + (existing?.matriculas ?? 0), 0)
@@ -451,10 +448,16 @@ function renderApp(): void {
   app.innerHTML = `${renderHeader()}<div class="app-shell">${renderStepper()}<main class="main-content">${current}</main></div>${renderSuccessPopup()}`
 }
 
-function goNext(): void {
+function nextStepError(): string | null {
+  if (state.step === 1 && sumRows(state.matriculas) === 0) return noIncreaseMessage
   const goesToReview = state.step === 3 || (state.step === 2 && !state.hasUnificada)
-  if (goesToReview && excessMatriculas() > 0) {
-    setNotice(excessMessage(), 'error')
+  return goesToReview && excessMatriculas() > 0 ? excessMessage() : null
+}
+
+function goNext(): void {
+  const error = nextStepError()
+  if (error) {
+    setNotice(error, 'error')
     renderApp()
     window.scrollTo({ top: 0, behavior: 'smooth' })
     return
@@ -687,6 +690,10 @@ document.addEventListener('input', (event) => {
   const row = input.dataset.row!
   const field = input.dataset.field as keyof ComparisonRow
   state[type][row][field] = numberValue(input.value) as never
+  if (state.notice && sumRows(state.matriculas) > 0) {
+    state.notice = ''
+    document.querySelector('.main-content > .notice')?.remove()
+  }
   const changedCell = input.closest('td')
   const tableRow = input.closest('tr')
   if (changedCell && tableRow) {
