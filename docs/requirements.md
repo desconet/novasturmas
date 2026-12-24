@@ -7,3 +7,4 @@
 - Ao clicar, o PDF deve ser gerado em memória e enviado ao endereço `capital.desco@gmail.com`.
 - A pessoa do município deve receber apenas uma confirmação de envio; o arquivo não deve ser salvo nem oferecido para download no navegador.
 - Falhas no serviço de e-mail devem aparecer como mensagem clara para permitir nova tentativa.
+- A soma das matrículas cadastradas não pode passar da ampliação total de matrículas. Com saldo zero, o botão de adicionar fica desativado e uma mensagem explica o motivo; editar e remover registros continua permitido.

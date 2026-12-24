@@ -142,6 +142,9 @@ button:disabled { cursor: not-allowed; opacity: .48; }
 .classification-result { min-height: 69px; padding: 10px 11px; background: var(--surface-soft); border: 1px dashed #bdd0c3; border-radius: 8px; }
 .classification-result strong { display: block; margin-top: 4px; font-size: 13px; color: var(--green); }
 .classification-result small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
+.notice.form-limit { margin: 20px 0 0; }
+.notice.form-limit[hidden] { display: none; }
+.notice.form-limit > span { flex-shrink: 0; }
 .form-actions { display: flex; align-items: center; gap: 15px; margin-top: 22px; }
 .records-section { margin-top: 20px; }
 .count-badge { padding: 6px 10px; background: var(--surface-soft); color: var(--muted); border-radius: 999px; font-size: 11px; }
