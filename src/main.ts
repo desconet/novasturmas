@@ -293,6 +293,7 @@ function renderSchoolForm(unified = false): string {
   const record = (unified ? state.unificadas : state.escolas).find((item) => item.id === editingId)
   const prefix = unified ? 'unified' : 'school'
   const registered = record?.cadastrado !== 'Não'
+  const blocked = !record && remainingMatriculas() === 0
   return `<form class="record-form" id="${prefix}-form">
     <div class="form-heading"><div><span class="section-kicker">${unified ? 'NOVA TURMA UNIFICADA' : 'NOVO REGISTRO'}</span><h3>${unified ? 'Dados da turma unificada' : 'Dados da escola / turma'}</h3></div><span class="required-note">Campos com * são obrigatórios</span></div>
     ${unified ? '<div class="form-callout"><strong>Turma unificada</strong><span>Cadastre uma linha para cada modalidade atendida na turma unificada.</span></div>' : ''}
@@ -310,7 +311,8 @@ function renderSchoolForm(unified = false): string {
       <label class="field"><span>Quantidade de matrículas *</span><input name="matriculas" class="school-number-input" required type="number" min="0" step="1" value="${record?.matriculas ?? 0}" inputmode="numeric" /></label>
       <label class="field"><span>Atendimento de Educação Especial</span><input name="especial" class="school-number-input" type="number" min="0" step="1" value="${record?.especial ?? 0}" inputmode="numeric" /></label>
     </div>
-    <div class="form-actions"><button type="submit" class="button button-secondary">${record ? 'Salvar alterações' : unified ? 'Adicionar turma unificada' : 'Adicionar escola'}</button>${record ? '<button type="button" class="text-button" data-action="cancel-edit" data-unified="' + unified + '">Cancelar edição</button>' : ''}</div>
+    <div class="notice notice-error form-limit" role="alert" data-limit-message ${blocked ? '' : 'hidden'}><span>!</span><div>${blocked ? escapeHtml(noMatriculasMessage) : ''}</div></div>
+    <div class="form-actions"><button type="submit" class="button button-secondary" ${blocked ? 'disabled' : ''}>${record ? 'Salvar alterações' : unified ? 'Adicionar turma unificada' : 'Adicionar escola'}</button>${record ? '<button type="button" class="text-button" data-action="cancel-edit" data-unified="' + unified + '">Cancelar edição</button>' : ''}</div>
   </form>`
 }
 
@@ -320,6 +322,38 @@ function allocatedMatriculas(): number {
 
 function remainingMatriculas(): number {
   return Math.max(sumRows(state.matriculas) - allocatedMatriculas(), 0)
+}
+
+function excessMatriculas(): number {
+  return Math.max(allocatedMatriculas() - sumRows(state.matriculas), 0)
+}
+
+function matriculasText(quantity: number): string {
+  return `${numberFormat.format(quantity)} ${quantity === 1 ? 'matrícula' : 'matrículas'}`
+}
+
+const noMatriculasMessage = 'Não há mais matrículas novas disponíveis. Todas já foram distribuídas nos registros adicionados.'
+const noIncreaseMessage = 'Não é possível continuar: não há aumento de matrículas de 2025 para 2026. O cadastro é somente para municípios com matrículas novas. Confira os números informados.'
+
+function excessMessage(): string {
+  return `Os registros somam ${matriculasText(excessMatriculas())} a mais do que a ampliação informada. Edite ou remova registros, inclusive de turmas unificadas, ou corrija a base comparativa.`
+}
+
+// Retorna a mensagem de bloqueio, ou null se o registro cabe no saldo de matrículas novas.
+function limitError(record: SchoolRecord, existing?: SchoolRecord): string | null {
+  if (!existing && remainingMatriculas() === 0) return noMatriculasMessage
+  // Um registro existente sempre pode ser mantido ou reduzido, para permitir corrigir um excesso.
+  if (existing && record.matriculas <= existing.matriculas) return null
+  const available = Math.max(sumRows(state.matriculas) - allocatedMatriculas() + (existing?.matriculas ?? 0), 0)
+  if (record.matriculas <= available) return null
+  return `Quantidade acima do saldo de matrículas novas. O máximo para este registro é ${matriculasText(available)}.`
+}
+
+function showLimitMessage(form: HTMLFormElement, message: string): void {
+  const box = form.querySelector<HTMLElement>('[data-limit-message]')
+  if (!box) return
+  box.querySelector('div')!.textContent = message
+  box.hidden = !message
 }
 
 function turmaSuggestion(): { min: number; max: number } {
@@ -414,7 +448,20 @@ function renderApp(): void {
   app.innerHTML = `${renderHeader()}<div class="app-shell">${renderStepper()}<main class="main-content">${current}</main></div>${renderSuccessPopup()}`
 }
 
+function nextStepError(): string | null {
+  if (state.step === 1 && sumRows(state.matriculas) === 0) return noIncreaseMessage
+  const goesToReview = state.step === 3 || (state.step === 2 && !state.hasUnificada)
+  return goesToReview && excessMatriculas() > 0 ? excessMessage() : null
+}
+
 function goNext(): void {
+  const error = nextStepError()
+  if (error) {
+    setNotice(error, 'error')
+    renderApp()
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    return
+  }
   if (state.step === 1) state.step = 2
   else if (state.step === 2) state.step = state.hasUnificada ? 3 : 4
   else if (state.step === 3) state.step = 4
@@ -464,6 +511,12 @@ function saveRecord(form: HTMLFormElement, unified: boolean): void {
   const editingId = unified ? state.editingUnified : state.editingSchool
   const existing = collection.find((item) => item.id === editingId)
   const record = readRecord(form, existing)
+  const error = limitError(record, existing)
+  if (error) {
+    // Sem renderApp(), para não apagar o que já foi digitado.
+    showLimitMessage(form, error)
+    return
+  }
   if (existing) {
     const index = collection.findIndex((item) => item.id === existing.id)
     collection[index] = record
@@ -627,11 +680,20 @@ document.addEventListener('focusout', (event) => {
 
 document.addEventListener('input', (event) => {
   const input = event.target as HTMLInputElement
+  if (input.matches('.record-form [name="matriculas"]')) {
+    const form = input.form!
+    if (!form.querySelector<HTMLButtonElement>('[type="submit"]')!.disabled) showLimitMessage(form, '')
+    return
+  }
   if (!input.matches('[data-comparison]')) return
   const type = input.dataset.comparison as 'matriculas' | 'turmas'
   const row = input.dataset.row!
   const field = input.dataset.field as keyof ComparisonRow
   state[type][row][field] = numberValue(input.value) as never
+  if (state.notice && sumRows(state.matriculas) > 0) {
+    state.notice = ''
+    document.querySelector('.main-content > .notice')?.remove()
+  }
   const changedCell = input.closest('td')
   const tableRow = input.closest('tr')
   if (changedCell && tableRow) {
